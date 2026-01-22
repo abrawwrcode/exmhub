@@ -1,0 +1,223 @@
+<!DOCTYPE html><html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Abrar's ExamHub</title>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{--bg:#0f172a;--card:#1e293b;--accent:#38bdf8;--text:#e5e7eb}
+*{box-sizing:border-box;font-family:Poppins,sans-serif}
+body{margin:0;background:linear-gradient(135deg,#0f172a,#020617);color:var(--text)}
+header{text-align:center;padding:20px;font-size:28px;font-weight:700;color:var(--accent)}
+.container{max-width:1000px;margin:20px auto;padding:20px}
+.card{background:var(--card);border-radius:16px;padding:25px;margin-bottom:20px;box-shadow:0 10px 25px rgba(0,0,0,.4)}
+.hidden{display:none}
+input,textarea,select{width:100%;padding:10px;border-radius:8px;border:none;margin:5px 0;background:#020617;color:var(--text)}
+button{background:var(--accent);border:none;color:#022;padding:10px 16px;border-radius:20px;font-weight:600;cursor:pointer;margin-top:8px;transition:.2s}
+button:hover{transform:scale(1.05)}
+.exam-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:15px}
+.exam-card{background:#020617;padding:15px;border-radius:12px;cursor:pointer;border:1px solid transparent}
+.exam-card:hover{border-color:var(--accent)}
+.option{background:#020617;padding:10px;border-radius:8px;margin:6px 0;cursor:pointer}
+.option.selected{background:rgba(56,189,248,.2)}
+.top{display:flex;justify-content:space-between}
+.small{font-size:13px;color:#9ca3af}
+.form-group{margin-bottom:12px}
+table{width:100%;border-collapse:collapse;margin-top:10px}
+th,td{border:1px solid #38bdf8;padding:8px;text-align:center}
+th{background:#38bdf8;color:#022}
+</style>
+</head>
+<body>
+<header>Abrar's ExamHub</header>
+<div class="container">
+<div class="top">
+<button onclick="showStudent()">🎓 Student Mode</button>
+<button onclick="showLogin()">🛠 Admin Panel</button>
+</div><!-- STUDENT --><div id="student" class="card">
+<h3>Student Login</h3>
+<input id="studentName" placeholder="Enter your name" />
+<h4>Select Exam</h4>
+<div id="examList" class="exam-grid"></div>
+</div><!-- EXAM --><div id="exam" class="card hidden">
+<div id="info"></div>
+<div id="timer"></div>
+<h3 id="qtext"></h3>
+<div id="opts"></div>
+<button onclick="nextQ()">Next</button>
+</div><!-- RESULT --><div id="result" class="card hidden">
+<h2>Result</h2>
+<p id="score"></p>
+<button onclick="showStudent()">Back to Home</button>
+</div><!-- ADMIN LOGIN --><div id="login" class="card hidden">
+<h3>Admin Login</h3>
+<input id="adminEmail" placeholder="Email" />
+<input id="adminPass" type="password" placeholder="Password" />
+<button onclick="loginAdmin()">Login</button>
+</div><!-- ADMIN PANEL --><div id="admin" class="card hidden">
+<h2>Admin Panel</h2>
+<p class="small">Manage exams, questions, and view student scores</p><h3>Create New Exam</h3>
+<input id="newExamName" placeholder="Exam name" />
+<input id="newExamTime" type="number" placeholder="Time (minutes)" />
+<button onclick="createExam()">Create Exam</button><hr><h3>Add Question to Exam</h3>
+<select id="examSelect"></select>
+<textarea id="qText" placeholder="Question"></textarea>
+<input id="o1" placeholder="Option 1" />
+<input id="o2" placeholder="Option 2" />
+<input id="o3" placeholder="Option 3" />
+<input id="o4" placeholder="Option 4" />
+<input id="correct" type="number" placeholder="Correct option number (0,1,2,3)" />
+<button onclick="addQuestion()">Add Question</button><hr><h3>Student Scores</h3>
+<select id="scoreExamSelect"></select>
+<table>
+<thead><tr><th>Student</th><th>Score</th><th>Total</th><th>Date</th></tr></thead>
+<tbody id="scoreTable"></tbody>
+</table><hr>
+<button onclick="logoutAdmin()">Logout</button>
+</div>
+</div><script>
+// ================= SUPABASE CONFIG =================
+const SUPABASE_URL = 'https://pxzidzwwxmorpubduxnc.supabase.co';
+const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InB4emlkend3eG1vcnB1YmR1eG5jIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjkwMTczNDQsImV4cCI6MjA4NDU5MzM0NH0.7j3Z9fhbbqGOFZjfrfQQH46z3WIkGP3e5BT2cs4j8_4';
+const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+let qs=[],i=0,score=0,timer,tLeft=0,studentNameGlobal='';
+
+// ================= UI =================
+function hideAll(){['student','exam','result','admin','login'].forEach(id=>document.getElementById(id).classList.add('hidden'));}
+function showStudent(){hideAll();document.getElementById('student').classList.remove('hidden');loadExams();}
+function showLogin(){hideAll();document.getElementById('login').classList.remove('hidden');}
+function showAdmin(){hideAll();document.getElementById('admin').classList.remove('hidden');loadExamSelect();loadScoreSelect();}
+
+// ================= ADMIN LOGIN =================
+function loginAdmin(){
+  const email=document.getElementById('adminEmail').value.trim();
+  const pass=document.getElementById('adminPass').value.trim();
+  if(email==='abrar@examhub.com' && pass==='AbrarCODER$') showAdmin();
+  else alert('Invalid admin credentials');
+}
+function logoutAdmin(){showLogin();}
+
+// ================= EXAMS =================
+async function loadExams(){
+  const {data,error}=await supabaseClient.from('exams').select('*');
+  if(error){alert(error.message);return;}
+  const list=document.getElementById('examList'); list.innerHTML='';
+  data.forEach(exam=>{
+    const d=document.createElement('div');
+    d.className='exam-card';
+    d.innerHTML=`<b>${exam.name}</b>`;
+    d.onclick=()=>startExam(exam.id,exam.name,exam.time);
+    list.appendChild(d);
+  });
+}
+
+async function createExam(){
+  const name=document.getElementById('newExamName').value;
+  const minutes=parseInt(document.getElementById('newExamTime').value);
+  const time=minutes*60;
+  const {error}=await supabaseClient.from('exams').insert([{name,time}]);
+  if(error){alert(error.message);return;}
+  alert('Exam created');
+  loadExams(); loadExamSelect();
+}
+
+// ================= QUESTIONS =================
+async function loadExamSelect(){
+  const select=document.getElementById('examSelect'); select.innerHTML='';
+  const {data}=await supabaseClient.from('exams').select('*');
+  data.forEach(ex=>{const o=document.createElement('option');o.value=ex.id;o.textContent=ex.name;select.appendChild(o);});
+}
+
+async function addQuestion(){
+  const exam_id=document.getElementById('examSelect').value;
+  const question=document.getElementById('qText').value;
+  const o1=document.getElementById('o1').value;
+  const o2=document.getElementById('o2').value;
+  const o3=document.getElementById('o3').value;
+  const o4=document.getElementById('o4').value;
+  const correct=parseInt(document.getElementById('correct').value);
+
+  const {error}=await supabaseClient.from('questions').insert([{exam_id,question,option1:o1,option2:o2,option3:o3,option4:o4,correct}]);
+  if(error){alert(error.message);return;}
+  alert('Question added');
+}
+
+// ================= STUDENT EXAM =================
+function formatTime(sec){const m=Math.floor(sec/60);const s=sec%60;return `${m}:${s.toString().padStart(2,'0')}`;}
+
+async function startExam(exam_id,name,time){
+  studentNameGlobal=document.getElementById('studentName').value.trim();
+  if(!studentNameGlobal){alert('Enter your name');return;}
+
+  const {data,error}=await supabaseClient.from('questions').select('*').eq('exam_id',exam_id);
+  if(error){alert(error.message);return;}
+
+  qs=data; i=0; score=0; tLeft=time;
+  hideAll(); document.getElementById('exam').classList.remove('hidden');
+  document.getElementById('info').innerText=`${studentNameGlobal} | ${name}`;
+
+  startTimer(exam_id,qs.length);
+  loadQ();
+}
+
+function startTimer(exam_id,total){
+  document.getElementById('timer').innerText=`Time: ${formatTime(tLeft)}`;
+  timer=setInterval(()=>{
+    tLeft--;
+    document.getElementById('timer').innerText=`Time: ${formatTime(tLeft)}`;
+    if(tLeft<=0) finishExam(exam_id,total);
+  },1000);
+}
+
+function loadQ(){
+  document.getElementById('opts').innerHTML='';
+  const q=qs[i];
+  document.getElementById('qtext').innerText=q.question;
+  ['option1','option2','option3','option4'].forEach((opt,index)=>{
+    const d=document.createElement('div'); d.className='option'; d.innerText=q[opt];
+    d.onclick=()=>{
+      document.querySelectorAll('.option').forEach(x=>x.classList.remove('selected'));
+      d.classList.add('selected'); d.dataset.selected=index;
+    };
+    document.getElementById('opts').appendChild(d);
+  });
+}
+
+function nextQ(){
+  const sel=document.querySelector('.option.selected');
+  if(!sel){alert('Select an option');return;}
+  if(parseInt(sel.dataset.selected)===qs[i].correct) score++;
+  i++;
+  if(i<qs.length) loadQ(); else finishExam(qs[0].exam_id,qs.length);
+}
+
+async function finishExam(exam_id,total){
+  clearInterval(timer);
+  await supabaseClient.from('results').insert([{student_name:studentNameGlobal,exam_id,score,total}]);
+  hideAll(); document.getElementById('result').classList.remove('hidden');
+  document.getElementById('score').innerText=`Score: ${score}/${total}`;
+  loadScoreSelect();
+}
+
+// ================= SCORES =================
+async function loadScoreSelect(){
+  const select=document.getElementById('scoreExamSelect'); select.innerHTML='';
+  const {data}=await supabaseClient.from('exams').select('*');
+  data.forEach(ex=>{const o=document.createElement('option');o.value=ex.id;o.textContent=ex.name;select.appendChild(o);});
+  renderScores(); select.onchange=renderScores;
+}
+
+async function renderScores(){
+  const exam_id=document.getElementById('scoreExamSelect').value;
+  const {data}=await supabaseClient.from('results').select('*').eq('exam_id',exam_id);
+  const tbody=document.getElementById('scoreTable'); tbody.innerHTML='';
+  data.forEach(r=>{
+    const tr=document.createElement('tr');
+    tr.innerHTML=`<td>${r.student_name}</td><td>${r.score}</td><td>${r.total}</td><td>${new Date(r.created_at).toLocaleString()}</td>`;
+    tbody.appendChild(tr);
+  });
+}
+</script></body>
+</html>
